@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <title>Web FPS Rivals Prototype</title>
+    <style>
+        body { margin: 0; overflow: hidden; background: #000; font-family: sans-serif; }
+        #crosshair {
+            position: absolute; top: 50%; left: 50%;
+            width: 20px; height: 20px;
+            border: 2px solid rgba(0, 255, 0, 0.8);
+            border-radius: 50%;
+            transform: translate(-50%, -50%);
+            pointer-events: none;
+        }
+        #ui {
+            position: absolute; top: 20px; left: 20px;
+            color: white; font-size: 20px; text-shadow: 2px 2px 4px #000;
+        }
+        #msg {
+            position: absolute; top: 50%; left: 50%;
+            transform: translate(-50%, -50%);
+            color: white; text-align: center;
+        }
+        canvas { display: block; }
+    </style>
+</head>
+<body>
+
+    <div id="ui">KILLS: <span id="score">0</span></div>
+    <div id="crosshair"></div>
+    <div id="msg">화면을 클릭하여 시작하세요 (WASD 이동, 마우스 조준/사격)</div>
+
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+                "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+            }
+        }
+    </script>
+
+    <script type="module">
+        import * as THREE from 'three';
+        import { PointerLockControls } from 'three/addons/controls/PointerLockControls.js';
+
+        // 1. 기본 씬 설정
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x87ceeb); // 하늘색
+        scene.fog = new THREE.Fog(0x87ceeb, 0, 50);
+
+        const camera = new THREE.Camera();
+        const pCamera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+        pCamera.position.y = 1.6; // 사람 눈높이
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        document.body.appendChild(renderer.domElement);
+
+        // 2. 조명
+        const light = new THREE.HemisphereLight(0xeeeeff, 0x777788, 1);
+        scene.add(light);
+
+        // 3. 바닥 (맵)
+        const floorGeo = new THREE.PlaneGeometry(100, 100);
+        const floorMat = new THREE.MeshPhongMaterial({ color: 0x555555 });
+        const floor = new THREE.Mesh(floorGeo, floorMat);
+        floor.rotation.x = -Math.PI / 2;
+        scene.add(floor);
+
+        // 4. 컨트롤 (마우스 잠금)
+        const controls = new PointerLockControls(pCamera, document.body);
+        document.body.addEventListener('click', () => {
+            controls.lock();
+            document.getElementById('msg').style.display = 'none';
+        });
+
+        // 5. 적 캐릭터 생성 (빨간 박스)
+        let score = 0;
+        const enemies = [];
+        function spawnEnemy() {
+            const geo = new THREE.BoxGeometry(1, 2, 1);
+            const mat = new THREE.MeshPhongMaterial({ color: 0xff0000 });
+            const enemy = new THREE.Mesh(geo, mat);
+            enemy.position.set(Math.random() * 40 - 20, 1, Math.random() * 40 - 20);
+            scene.add(enemy);
+            enemies.push(enemy);
+        }
+        for(let i=0; i<10; i++) spawnEnemy();
+
+        // 6. 사격 시스템 (Raycaster)
+        const raycaster = new THREE.Raycaster();
+        window.addEventListener('mousedown', () => {
+            if (!controls.isLocked) return;
+
+            // 화면 중앙에서 레이저 발사
+            raycaster.setFromCamera(new THREE.Vector2(0, 0), pCamera);
+            const intersects = raycaster.intersectObjects(enemies);
+
+            if (intersects.length > 0) {
+                const target = intersects[0].object;
+                scene.remove(target);
+                enemies.splice(enemies.indexOf(target), 1);
+                score++;
+                document.getElementById('score').innerText = score;
+                spawnEnemy(); // 새로운 적 생성
+            }
+        });
+
+        // 7. 이동 로직
+        let moveForward = false, moveBackward = false, moveLeft = false, moveRight = false;
+        const velocity = new THREE.Vector3();
+        const onKeyDown = (e) => {
+            if (e.code === 'KeyW') moveForward = true;
+            if (e.code === 'KeyS') moveBackward = true;
+            if (e.code === 'KeyA') moveLeft = true;
+            if (e.code === 'KeyD') moveRight = true;
+        };
+        const onKeyUp = (e) => {
+            if (e.code === 'KeyW') moveForward = false;
+            if (e.code === 'KeyS') moveBackward = false;
+            if (e.code === 'KeyA') moveLeft = false;
+            if (e.code === 'KeyD') moveRight = false;
+        };
+        document.addEventListener('keydown', onKeyDown);
+        document.addEventListener('keyup', onKeyUp);
+
+        // 8. 게임 루프
+        function animate() {
+            requestAnimationFrame(animate);
+            
+            if (controls.isLocked) {
+                const delta = 0.15;
+                velocity.set(0, 0, 0);
+                if (moveForward) velocity.z -= delta;
+                if (moveBackward) velocity.z += delta;
+                if (moveLeft) velocity.x -= delta;
+                if (moveRight) velocity.x += delta;
+                
+                controls.moveRight(velocity.x);
+                controls.moveForward(-velocity.z);
+            }
+            
+            renderer.render(scene, pCamera);
+        }
+        animate();
+
+        // 화면 리사이즈 대응
+        window.addEventListener('resize', () => {
+            pCamera.aspect = window.innerWidth / window.innerHeight;
+            pCamera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+    </script>
+</body>
+</html>
